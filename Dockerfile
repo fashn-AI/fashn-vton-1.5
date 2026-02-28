@@ -54,5 +54,8 @@ ENV HF_HOME=/app/.cache/huggingface
 # Expose port for potential API usage
 EXPOSE 8000
 
-# Default command - can be overridden
-CMD ["python", "examples/basic_inference.py", "--help"]
+# Install FastAPI and Uvicorn for API serving
+RUN pip install fastapi uvicorn
+
+# Default command: run FastAPI server for API endpoint
+CMD ["uvicorn", "fashn_vton.api:app", "--host", "0.0.0.0", "--port", "8000"]
