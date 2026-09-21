@@ -140,7 +140,6 @@ class TryOnPipeline:
         state_dict = load_checkpoint(model_path, device="cpu")
         self.tryon_model.load_state_dict(state_dict)
         self.tryon_model.to(self.device, dtype=self.inference_dtype).eval()
-        self.tryon_model.position_embedding = self.tryon_model.position_embedding.float()
 
         self.logger.info("TryOnModel loaded")
 

@@ -448,6 +448,12 @@ class TryOnModel(nn.Module):
 
         self.final_layer = LastLayer(hidden_size, out_channels=channels_in * self.patch_size**2)
 
+    def _apply(self, fn, recurse=True):
+        position_embedding = self.position_embedding
+        module = super()._apply(fn, recurse)
+        self.position_embedding = position_embedding.to(device=self.position_embedding.device)
+        return module
+
     # forward with classifier free guidance
 
     def forward_for_cfg(self, *args, **kwargs):

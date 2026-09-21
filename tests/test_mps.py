@@ -1,6 +1,9 @@
+import logging
+
 import pytest
 import torch
 
+from fashn_vton import pipeline as pipeline_module
 from fashn_vton.pipeline import TryOnPipeline
 from fashn_vton.tryon_mmdit import TryOnModel
 
@@ -24,6 +27,46 @@ def test_position_embedding_is_checkpoint_compatible():
 
     assert model.position_embedding.shape == (1, 1, 4, 10, 2, 2)
     assert "position_embedding" not in model.state_dict()
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+def test_model_dtype_conversion_preserves_float32_position_embedding(dtype):
+    model = make_tiny_model()
+    expected = model.position_embedding.clone()
+
+    model.to(dtype=dtype)
+
+    assert model.position_embedding.dtype == torch.float32
+    torch.testing.assert_close(model.position_embedding, expected, rtol=0, atol=0)
+
+
+@pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS is unavailable")
+def test_model_mps_conversion_preserves_float32_position_embedding():
+    model = make_tiny_model()
+    expected = model.position_embedding.clone()
+
+    model.to(device="mps", dtype=torch.float16)
+
+    assert model.position_embedding.device.type == "mps"
+    assert model.position_embedding.dtype == torch.float32
+    torch.testing.assert_close(model.position_embedding.cpu(), expected, rtol=0, atol=0)
+
+
+def test_pipeline_setup_preserves_float32_position_embedding(monkeypatch, tmp_path):
+    model = make_tiny_model()
+    expected = model.position_embedding.clone()
+    monkeypatch.setattr(pipeline_module, "TryOnModel", lambda: model)
+    monkeypatch.setattr(pipeline_module, "load_checkpoint", lambda *_args, **_kwargs: model.state_dict())
+    pipeline = TryOnPipeline.__new__(TryOnPipeline)
+    pipeline.weights_dir = str(tmp_path)
+    pipeline.logger = logging.getLogger("test")
+    pipeline.device = torch.device("cpu")
+    pipeline.inference_dtype = torch.bfloat16
+
+    pipeline._setup_tryon_model()
+
+    assert pipeline.tryon_model.position_embedding.dtype == torch.float32
+    torch.testing.assert_close(pipeline.tryon_model.position_embedding, expected, rtol=0, atol=0)
 
 
 def test_auto_device_prefers_mps_after_cuda(monkeypatch):
