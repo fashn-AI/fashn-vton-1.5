@@ -31,7 +31,8 @@ python -m venv .venv && source .venv/bin/activate
 pip install -e .
 ```
 
-**Note:** Installation includes `onnxruntime-gpu` for GPU-accelerated pose detection. Ensure CUDA is properly configured on your system. For CPU-only environments, replace with the CPU version:
+**Note:** Installation includes `onnxruntime-gpu` for GPU-accelerated pose detection on CUDA systems and
+`onnxruntime` on macOS. For other CPU-only environments, replace the GPU package with the CPU version:
 
 ```bash
 pip uninstall onnxruntime-gpu && pip install onnxruntime
@@ -61,7 +62,7 @@ This downloads:
 from fashn_vton import TryOnPipeline
 from PIL import Image
 
-# Initialize pipeline (automatically uses GPU if available)
+# Initialize pipeline (automatically uses CUDA, then Apple MPS, when available)
 pipeline = TryOnPipeline(weights_dir="./weights")
 
 # Load images
@@ -89,7 +90,9 @@ python examples/basic_inference.py \
     --category tops
 ```
 
-**Note:** The pipeline automatically uses GPU if available. The try-on model weights are stored in bfloat16 and will run in bf16 precision on Ampere+ GPUs (RTX 30xx/40xx, A100, H100). On older hardware or CPU, weights are converted to float32.
+**Note:** The pipeline automatically prefers CUDA, then Apple MPS, when available. The try-on model runs in bf16
+precision on Ampere+ GPUs (RTX 30xx/40xx, A100, H100), fp16 on Apple MPS, and float32 on older CUDA hardware or CPU.
+Pose detection and human parsing remain on CPU when MPS is selected.
 
 See [`examples/basic_inference.py`](examples/basic_inference.py) for additional options.
 
@@ -135,4 +138,3 @@ Apache-2.0. See [LICENSE](LICENSE) for details.
 - [DWPose](https://github.com/IDEA-Research/DWPose) (Apache-2.0)
 - [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache-2.0)
 - [fashn-human-parser](https://github.com/fashn-AI/fashn-human-parser) ([License](https://github.com/fashn-AI/fashn-human-parser?tab=readme-ov-file#license))
-
