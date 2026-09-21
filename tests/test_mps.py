@@ -1,6 +1,7 @@
 import pytest
 import torch
 
+from fashn_vton.pipeline import TryOnPipeline
 from fashn_vton.tryon_mmdit import TryOnModel
 
 
@@ -23,6 +24,20 @@ def test_position_embedding_is_checkpoint_compatible():
 
     assert model.position_embedding.shape == (1, 1, 4, 10, 2, 2)
     assert "position_embedding" not in model.state_dict()
+
+
+def test_auto_device_prefers_mps_after_cuda(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: True)
+
+    assert TryOnPipeline._resolve_device(None) == torch.device("mps")
+
+
+def test_mps_uses_float16():
+    pipeline = TryOnPipeline.__new__(TryOnPipeline)
+    pipeline.device = torch.device("mps")
+
+    assert pipeline._resolve_dtype() == torch.float16
 
 
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS is unavailable")

@@ -46,7 +46,7 @@ class TryOnPipeline:
 
     Args:
         weights_dir: Directory containing model weights (model.safetensors, dwpose/)
-        device: Device to run on ('cuda', 'cpu', or None for auto-detect)
+        device: Device to run on ('cuda', 'mps', 'cpu', or None for auto-detect)
         logger: Optional logger instance
 
     Example:
@@ -66,13 +66,11 @@ class TryOnPipeline:
         self.logger = logger or setup_logger("TryOnPipeline", level=logging.INFO)
 
         # Setup device
-        self.device = torch.device(device if device else ("cuda" if torch.cuda.is_available() else "cpu"))
+        self.device = self._resolve_device(device)
         self.logger.info(f"Using device: {self.device}")
 
         # Setup inference dtype
-        self.inference_dtype = torch.float32
-        if self.device.type == "cuda" and torch.cuda.is_bf16_supported():
-            self.inference_dtype = torch.bfloat16
+        self.inference_dtype = self._resolve_dtype()
         self.logger.info(f"Using dtype: {self.inference_dtype}")
 
         # Validate weights exist
@@ -88,6 +86,28 @@ class TryOnPipeline:
         max_dim = max(h, w)
         self.pre_resize = AspectPreserveResize(target_size=(max_dim, max_dim), mode="fit", backend="pil")
         self.resize_pad_fn = ResizePad((w, h), backend="opencv")
+
+    @staticmethod
+    def _resolve_device(device: Optional[str]) -> torch.device:
+        if device:
+            resolved = torch.device(device)
+        elif torch.cuda.is_available():
+            resolved = torch.device("cuda")
+        elif torch.backends.mps.is_available():
+            resolved = torch.device("mps")
+        else:
+            resolved = torch.device("cpu")
+
+        if resolved.type == "mps" and not torch.backends.mps.is_available():
+            raise RuntimeError("MPS was requested but is unavailable")
+        return resolved
+
+    def _resolve_dtype(self) -> torch.dtype:
+        if self.device.type == "mps":
+            return torch.float16
+        if self.device.type == "cuda" and torch.cuda.is_bf16_supported():
+            return torch.bfloat16
+        return torch.float32
 
     def _validate_weights(self):
         """Check that required weight files exist."""
@@ -117,9 +137,10 @@ class TryOnPipeline:
         self.logger.info(f"Loading TryOnModel from {model_path}")
 
         self.tryon_model = TryOnModel()
-        state_dict = load_checkpoint(model_path, device=str(self.device))
+        state_dict = load_checkpoint(model_path, device="cpu")
         self.tryon_model.load_state_dict(state_dict)
         self.tryon_model.to(self.device, dtype=self.inference_dtype).eval()
+        self.tryon_model.position_embedding = self.tryon_model.position_embedding.float()
 
         self.logger.info("TryOnModel loaded")
 
