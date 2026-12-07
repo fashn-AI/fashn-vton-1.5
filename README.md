@@ -119,7 +119,7 @@ If you use FASHN VTON v1.5 in your research, please cite:
   title={FASHN VTON v1.5: Efficient Maskless Virtual Try-On in Pixel Space},
   author={Bochman, Dan and Bochman, Aya},
   year={2026},
-  howpublished={\url{https://github.com/fashn-AI/fashn-vton-1.5}}
+  url={https://github.com/fashn-AI/fashn-vton-1.5}
 }
 ```
 
