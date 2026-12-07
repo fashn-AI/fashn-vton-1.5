@@ -32,12 +32,14 @@ def attention(q: Tensor, k: Tensor, v: Tensor, pe: Tensor) -> Tensor:
 
 def rope(pos: Tensor, dim: int, theta: int) -> Tensor:
     assert dim % 2 == 0
-    scale = torch.arange(0, dim, 2, dtype=torch.float64, device=pos.device) / dim
+    output_device = pos.device
+    pos = pos.to(device="cpu", dtype=torch.float64)
+    scale = torch.arange(0, dim, 2, dtype=torch.float64) / dim
     omega = 1.0 / (theta**scale)
     out = torch.einsum("...n,d->...nd", pos, omega)
     out = torch.stack([torch.cos(out), -torch.sin(out), torch.sin(out), torch.cos(out)], dim=-1)
     out = rearrange(out, "b n d (i j) -> b n d i j", i=2, j=2)
-    return out.float()
+    return out.float().to(output_device)
 
 
 def apply_rope(xq: Tensor, xk: Tensor, freqs_cis: Tensor) -> tuple[Tensor, Tensor]:
@@ -399,6 +401,13 @@ class TryOnModel(nn.Module):
         if sum(axes_dim) != pe_dim:
             raise ValueError(f"Got {axes_dim} but expected positional dim {pe_dim}")
         self.pe_embedder = EmbedND(dim=pe_dim, theta=theta, axes_dim=axes_dim)
+        grid_h = input_shape[0] // patch_size
+        grid_w = input_shape[1] // patch_size
+        image_ids = torch.zeros(grid_h, grid_w, 3)
+        image_ids[..., 1] = torch.arange(grid_h)[:, None]
+        image_ids[..., 2] = torch.arange(grid_w)[None, :]
+        image_ids = rearrange(image_ids, "h w c -> 1 (h w) c")
+        self.register_buffer("position_embedding", self.pe_embedder(image_ids), persistent=False)
 
         # images
         self.input_shape = input_shape
@@ -438,6 +447,12 @@ class TryOnModel(nn.Module):
         )
 
         self.final_layer = LastLayer(hidden_size, out_channels=channels_in * self.patch_size**2)
+
+    def _apply(self, fn, recurse=True):
+        position_embedding = self.position_embedding
+        module = super()._apply(fn, recurse)
+        self.position_embedding = position_embedding.to(device=self.position_embedding.device)
+        return module
 
     # forward with classifier free guidance
 
@@ -501,13 +516,13 @@ class TryOnModel(nn.Module):
         person_poses = apply_conditional_dropout(person_poses, mask)
         x = torch.cat([x, ca_images, person_poses], dim=1)
         x = self.x_embedder(x)
-        x, x_ids = prepare(x)
+        x, _ = prepare(x)
 
         garment_poses = apply_conditional_dropout(garment_poses, mask)
         garment_images = apply_conditional_dropout(garment_images, mask)
         garment_images = torch.cat([garment_images, garment_poses], dim=1)
         garment_images = self.garment_embedder(garment_images)
-        garment_images, garment_ids = prepare(garment_images)
+        garment_images, _ = prepare(garment_images)
 
         ###################### TIME & MODULATION ######################
 
@@ -526,8 +541,9 @@ class TryOnModel(nn.Module):
 
         img, txt, vec = x, garment_images, t  # name change for consistency with the original code
 
-        x_pe = self.pe_embedder(x_ids)
-        g_pe = self.pe_embedder(garment_ids)
+        position_embedding = self.position_embedding.expand(batch_size, -1, -1, -1, -1, -1)
+        x_pe = position_embedding
+        g_pe = position_embedding
 
         ###################### PATCH MIXER ######################
 
